@@ -122,3 +122,16 @@ class TestRefspecGatedOnRemote:
         _sh(["git", "remote", "add", "origin", "/nonexistent/path.git"], repo)
         git_hook.install(repo)
         assert git_hook.NOTES_REFSPEC not in _refspecs(repo)
+
+
+class TestLinkedWorktreeLock:
+    def test_lock_works_in_linked_worktree(self, repo, tmp_path):
+        wt = tmp_path / "linked"
+        _sh(["git", "worktree", "add", "-q", str(wt), "-b", "wt"], repo)
+        assert (wt / ".git").is_file()
+        first = post_commit._try_repo_lock(wt)
+        assert first  # real handle, not the unlocked sentinel
+        try:
+            assert post_commit._try_repo_lock(wt) is None
+        finally:
+            first.close()

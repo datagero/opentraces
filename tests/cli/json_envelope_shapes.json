@@ -65,6 +65,20 @@
    "status"
   ]
  },
+ "bucket size": {
+  "schema_version": "opentraces.bucket.size.v1",
+  "top_level_keys": [
+   "bucket_root",
+   "budget_seconds",
+   "dirs",
+   "elapsed_seconds",
+   "partial",
+   "schema_version",
+   "status",
+   "total_bytes",
+   "total_files"
+  ]
+ },
  "bucket sync diff": {
   "schema_version": "opentraces.bucket.sync_diff.v1",
   "top_level_keys": [

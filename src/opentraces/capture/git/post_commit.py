@@ -443,7 +443,10 @@ def _try_repo_lock(repo: Path):
     except ImportError:
         return False
     try:
-        lock_path = repo / ".git" / "opentraces-hook.lock"
+        # Per-worktree git dir: in a linked worktree ``.git`` is a file.
+        rc, out = _git(["rev-parse", "--absolute-git-dir"], repo)
+        gdir = Path(out.strip()) if rc == 0 and out.strip() else repo / ".git"
+        lock_path = gdir / "opentraces-hook.lock"
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         fh = open(lock_path, "a")
     except OSError:

@@ -6,12 +6,13 @@ import json
 
 import click
 
+from ._envelope import envelope
 from ._help import OpentracesCommand
 from ..core.bucket_size import DEFAULT_BUDGET_SECONDS, bucket_size
 from ..core.paths import bucket_dir
 
 
-@click.command("size", cls=OpentracesCommand)
+@click.command("size", cls=OpentracesCommand, hidden=True)
 @click.option(
     "--budget-seconds", type=float, default=DEFAULT_BUDGET_SECONDS, show_default=True,
     help="Wall-clock cap for the whole walk (split across top-level dirs).",
@@ -26,7 +27,7 @@ def bucket_size_cmd(budget_seconds: float, as_json: bool) -> None:
     """
     res = bucket_size(bucket_dir(), budget_seconds)
     if as_json:
-        click.echo(json.dumps(res, indent=2, sort_keys=True))
+        click.echo(json.dumps(envelope("opentraces.bucket.size.v1", **res), indent=2, sort_keys=True))
         return
     for name, d in res["dirs"].items():
         flag = "  (partial: lower bound)" if d["partial"] else ""
