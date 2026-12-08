@@ -267,6 +267,7 @@ deduped and reconciled. Cross-bucket trajectories are marked **★**.
 | `bucket replay` | Developer replays bucket-exported Trace Trails into a target Git repository after pulling to a new machine so trail lineage is reconstructed | restore-trail-lineage-to-repo (1/1) | unowned | both |
 | `bucket verify` | Developer checks bucket manifest, blob integrity, and dangling references before trusting or syncing the bucket | inspect-private-storage (2/2) | unowned | both |
 | `bucket reclaim` | Developer reclaims leaked Trace Trails cruft under `.git/**/opentraces/` (leaked tmp files + orphan accelerator pickles) — dry-run by default, `--apply` to remove | inspect-private-storage (maintenance) | `bucket-list-and-sync-withhold` | both |
+| `bucket size` (hidden) | Developer reads bucket size under a hard wall-clock budget (never `du` the events mirror); `partial` flags a lower bound | inspect-private-storage (maintenance) | unowned | human |
 | `bucket repair` | Developer rebuilds the bucket from canonical event logs and blobs after detecting manifest drift | inspect-private-storage (maintenance) | unowned | human |
 | `bucket rebuild` | Developer rebuilds bucket projections after substrate changes or fixture refreshes | inspect-private-storage (maintenance) | unowned | human |
 | `bucket prune` | Developer removes unreachable bucket blobs in dry-run or confirmed mode without deleting trace/event history | inspect-private-storage (maintenance) | unowned | human |

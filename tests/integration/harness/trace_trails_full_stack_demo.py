@@ -822,8 +822,22 @@ def _runtime_transcript_path(paths: DemoPaths) -> Path:
     )
 
 
-def _read_last_hook_log(repo: Path) -> dict[str, Any]:
+def _read_last_hook_log(repo: Path, timeout_s: float = 60.0) -> dict[str, Any]:
     hook_log = repo / ".git" / "opentraces-hook.log"
+    # The post-commit hook is detached (aow-qhgai): poll, bounded, for the
+    # completed-run entry (it carries "sha") instead of reading synchronously.
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            done = [
+                ln for ln in hook_log.read_text().splitlines()
+                if ln.strip() and '"sha"' in ln
+            ]
+        except OSError:
+            done = []
+        if done:
+            break
+        time.sleep(0.25)
     if not hook_log.exists():
         raise AssertionError(f"missing post-commit hook log: {hook_log}")
     lines = [line for line in hook_log.read_text().splitlines() if line.strip()]
