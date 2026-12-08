@@ -2917,6 +2917,9 @@ from .workflow import workflow_group as _workflow_group  # noqa: E402
 from .skill_verifier import skill_verifier_group as _skill_verifier_group  # noqa: E402
 from .bucket import bucket_group as _bucket_group  # noqa: E402
 from .security import security_group as _security_group  # noqa: E402
+from .bucket_size import bucket_size_cmd as _bucket_size_cmd  # noqa: E402
+
+_bucket_group.add_command(_bucket_size_cmd, name="size")
 
 # Plan-077 — Context Tree substrate: ``opentraces ctx`` navigation surface.
 from .ctx import ctx_group as _ctx_group  # noqa: E402

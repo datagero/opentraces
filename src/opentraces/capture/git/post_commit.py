@@ -433,6 +433,32 @@ def _reconcile_trail_anchors(repo: Path, sha: str | None, entry: dict) -> None:
         entry["trail_anchor_error"] = f"{type(e).__name__}: {e}"
 
 
+def _try_repo_lock(repo: Path):
+    """Non-blocking per-repo advisory lock. Returns an open file handle that
+    holds the lock, or None if another run holds it. Where locking is
+    unavailable (no fcntl) or fails for any reason other than contention,
+    returns False meaning "proceed unlocked"."""
+    try:
+        import fcntl
+    except ImportError:
+        return False
+    try:
+        lock_path = repo / ".git" / "opentraces-hook.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(lock_path, "a")
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.close()
+        return None
+    except OSError:
+        fh.close()
+        return False
+    return fh
+
+
 def run_for_repo(repo: Path, *, window_hours: int = 2) -> None:
     """Entrypoint for the installed post-commit shim.
 
@@ -441,6 +467,24 @@ def run_for_repo(repo: Path, *, window_hours: int = 2) -> None:
     every invocation so silent failures are never invisible. All failures
     are swallowed — the shell hook must never block a commit.
     """
+    lock = _try_repo_lock(Path(repo).resolve())
+    if lock is None:
+        # Another detached run holds the lock; the watcher sweep picks up the
+        # tail, so skip instead of queueing (aow-qhgai).
+        _append_hook_log(
+            Path(repo).resolve(),
+            {"ts": datetime.now(timezone.utc).isoformat(),
+             "repo": str(Path(repo).resolve()), "reason": "lock_held_skipped"},
+        )
+        return
+    try:
+        _run_for_repo_locked(repo, window_hours=window_hours)
+    finally:
+        if lock:
+            lock.close()  # releases the flock
+
+
+def _run_for_repo_locked(repo: Path, *, window_hours: int = 2) -> None:
     entry: dict = {
         "ts": datetime.now(timezone.utc).isoformat(),
         "repo": None,

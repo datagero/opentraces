@@ -25,6 +25,19 @@ def _fetch_refspecs(repo: Path) -> list[str]:
     return [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
 
 
+def _origin_with_notes(repo: Path) -> None:
+    """Local bare origin that already carries refs/notes/opentraces (aow-075ai:
+    the refspec is only added once the remote ref exists)."""
+    (repo / "f").write_text("x")
+    _sh(["git", "add", "f"], repo)
+    _sh(["git", "commit", "-qm", "init"], repo)
+    o = repo.parent / (repo.name + "-origin.git")
+    _sh(["git", "init", "-q", "--bare", str(o)], repo.parent)
+    _sh(["git", "remote", "add", "origin", str(o)], repo)
+    _sh(["git", "notes", "--ref", "opentraces", "add", "-m", "n", "HEAD"], repo)
+    _sh(["git", "push", "-q", "origin", git_hook.NOTES_REF], repo)
+
+
 @pytest.fixture
 def repo(tmp_path):
     _sh(["git", "init", "-q", "-b", "main"], tmp_path)
@@ -91,21 +104,21 @@ class TestInstaller:
         assert git_hook.status(tmp_path)["installed"] is False
 
     def test_repeated_install_does_not_duplicate_refspec(self, repo):
-        _sh(["git", "remote", "add", "origin", "https://example.invalid/r.git"], repo)
+        _origin_with_notes(repo)
         git_hook.install(repo)
         git_hook.install(repo)
         git_hook.install(repo)
         assert _fetch_refspecs(repo).count(git_hook.NOTES_REFSPEC) == 1
 
     def test_install_dedupes_preexisting_duplicate_refspec(self, repo):
-        _sh(["git", "remote", "add", "origin", "https://example.invalid/r.git"], repo)
+        _origin_with_notes(repo)
         _sh(["git", "config", "--add", "remote.origin.fetch", git_hook.NOTES_REFSPEC], repo)
         _sh(["git", "config", "--add", "remote.origin.fetch", git_hook.NOTES_REFSPEC], repo)
         git_hook.install(repo)
         assert _fetch_refspecs(repo).count(git_hook.NOTES_REFSPEC) == 1
 
     def test_install_preserves_unrelated_fetch_refspecs(self, repo):
-        _sh(["git", "remote", "add", "origin", "https://example.invalid/r.git"], repo)
+        _origin_with_notes(repo)
         # Force the dedupe (--fixed-value --replace-all) path while the
         # default refspec is present: only the exact notes refspec may be
         # collapsed; anything else must survive untouched.

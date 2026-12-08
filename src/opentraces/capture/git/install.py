@@ -10,6 +10,7 @@ Plan 041 R21.
 
 from __future__ import annotations
 
+import os
 import shutil
 import stat
 import subprocess
@@ -40,12 +41,18 @@ OWNED_HOOK_TEMPLATE = """\
 #!/usr/bin/env sh
 # Installed by opentraces. Plan 041. Safe to delete.
 # opentraces-version: {version}
+# opentraces-hook-mode: detached
 # Runs the post-commit correlator and appends notes on refs/notes/opentraces.
-# Never blocks git commit: any failure exits 0.
+# Never blocks git commit: the correlator runs DETACHED (background, stdio on
+# /dev/null, SIGHUP ignored) and this shim exits 0 immediately.
 set +e
-"{python}" -m opentraces _run-post-commit-hook "$(pwd)" >/dev/null 2>&1 \\
-  || opentraces _run-post-commit-hook "$(pwd)" >/dev/null 2>&1 \\
-  || true
+repo_dir="$(pwd)"
+(
+  trap '' HUP
+  "{python}" -m opentraces _run-post-commit-hook "$repo_dir" \
+    || opentraces _run-post-commit-hook "$repo_dir" \
+    || true
+) </dev/null >/dev/null 2>&1 &
 exit 0
 """
 
@@ -80,9 +87,35 @@ def _chmod_x(path: Path) -> None:
     path.chmod(st | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
+REMOTE_PROBE_TIMEOUT_S = 10
+
+
+def _remote_has_notes_ref(repo: Path) -> bool | None:
+    """True/False if origin answers whether it carries the notes ref; None on
+    any failure (no origin, network, timeout) so callers fail closed."""
+    try:
+        proc = subprocess.run(
+            ["git", "ls-remote", "origin", NOTES_REF],
+            cwd=str(repo), capture_output=True, text=True,
+            timeout=REMOTE_PROBE_TIMEOUT_S,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except Exception:
+        return None
+    if proc.returncode != 0:
+        return None
+    return any(ln.strip() for ln in (proc.stdout or "").splitlines())
+
+
 def _ensure_notes_refspec(repo: Path) -> None:
-    """Ensure exactly one notes fetch refspec entry (fixed-point;
-    also converges legacy duplicates from pre-#59 installs)."""
+    """Keep the notes fetch refspec consistent with origin.
+
+    Only add ``+refs/notes/opentraces:...`` when origin actually carries the
+    ref (a refspec for a missing remote ref makes every bare ``git fetch
+    origin`` fail rc=128, aow-075ai). Remote lacks the ref -> remove any
+    existing entry; remote unreachable -> never add (fail closed), leave any
+    existing entry alone. When present, converge to exactly one entry
+    (also collapses legacy duplicates from pre-#59 installs)."""
     try:
         proc = subprocess.run(
             ["git", "config", "--get-all", "remote.origin.fetch"],
@@ -90,6 +123,18 @@ def _ensure_notes_refspec(repo: Path) -> None:
         )
         existing = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
         count = existing.count(NOTES_REFSPEC)
+        has_ref = _remote_has_notes_ref(repo)
+        if has_ref is None:
+            return
+        if has_ref is False:
+            if count:
+                subprocess.check_call(
+                    ["git", "config", "--fixed-value", "--unset-all",
+                     "remote.origin.fetch", NOTES_REFSPEC],
+                    cwd=str(repo), stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            return
         if count == 1:
             return
         if count == 0:
@@ -98,7 +143,6 @@ def _ensure_notes_refspec(repo: Path) -> None:
                 cwd=str(repo), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
         else:
-            # Legacy duplicated state: collapse all identical entries to one.
             subprocess.check_call(
                 ["git", "config", "--fixed-value", "--replace-all",
                  "remote.origin.fetch", NOTES_REFSPEC, NOTES_REFSPEC],
@@ -242,6 +286,7 @@ def status(repo: Path) -> dict:
     has_chain = pc.exists() and CHAIN_BEGIN in pc.read_text()
     deployed_version = extract_version_stamp(hook_text)
     drift = version_drift(deployed_version) if has_owned and has_chain else []
+    detached = "opentraces-hook-mode: detached" in hook_text
     return {
         "installer": "git",
         "installed": has_owned and has_chain,
@@ -251,6 +296,7 @@ def status(repo: Path) -> dict:
         "deployed_version": deployed_version,
         "cli_version": current_cli_version(),
         "drift": drift,
+        "hook_detached": detached,
     }
 
 
